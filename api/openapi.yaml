@@ -1,0 +1,89 @@
+openapi: 3.0.3
+info:
+  title: sakamoto-bot
+  description: GitHub webhook receiver that sends a Telegram message.
+  version: 0.1.2
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Process is up.
+      description: No authentication. Body is the text ok.
+      security: []
+      responses:
+        "200":
+          description: Process is up.
+          content:
+            text/plain:
+              schema:
+                type: string
+                enum: ["ok"]
+        "405":
+          description: Method not allowed.
+  /hooks/github:
+    post:
+      operationId: githubHook
+      summary: Accept one GitHub webhook delivery.
+      security:
+        - githubSignature: []
+      description: >
+        Reads at most 1 MiB of the raw body. X-Hub-Signature-256 must be
+        sha256= plus the hex HMAC-SHA256 of that body keyed with
+        GITHUB_WEBHOOK_SECRET, compared with a constant-time compare.
+        A repeated X-GitHub-Delivery among the last 1024 accepted ids returns
+        200 and does not call Telegram. 200 is also returned when no route
+        matches; Telegram is not called and the id is recorded. A match may
+        call sendRichMessage. 200 after a match is returned only when
+        every send returns ok.
+      parameters:
+        - name: X-Hub-Signature-256
+          in: header
+          required: true
+          description: sha256= plus hex HMAC-SHA256 of the raw body.
+          schema:
+            type: string
+        - name: X-GitHub-Event
+          in: header
+          required: true
+          description: GitHub event name. Used as the message event.
+          schema:
+            type: string
+        - name: X-GitHub-Delivery
+          in: header
+          required: true
+          description: Delivery id. A repeat of a remembered id is not sent again.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: Raw GitHub webhook JSON. It is not forwarded to Telegram.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: No route matched, every send returned ok, or this delivery id was already accepted.
+          content:
+            text/plain:
+              schema:
+                type: string
+                enum: ["ok"]
+        "400":
+          description: X-GitHub-Event or X-GitHub-Delivery is missing. Telegram is not called.
+        "401":
+          description: X-Hub-Signature-256 is missing or does not match. Telegram is not called.
+        "413":
+          description: Body is larger than 1 MiB. Telegram is not called.
+        "502":
+          description: A Telegram send failed. The delivery id is not recorded. GitHub should retry.
+components:
+  securitySchemes:
+    githubSignature:
+      type: apiKey
+      in: header
+      name: X-Hub-Signature-256
+      description: sha256= plus hex HMAC-SHA256 of the raw body. Not a bearer token.
